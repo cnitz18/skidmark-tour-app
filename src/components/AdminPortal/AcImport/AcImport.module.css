@@ -1,0 +1,48 @@
+.card {
+  background-color: var(--color-bg-elevated);
+  border: none;
+}
+
+.uploadArea {
+  border: 2px dashed var(--color-border);
+  border-radius: 10px;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.uploadArea:hover,
+.dragActive {
+  border-color: var(--color-accent);
+  background-color: rgba(255, 193, 7, 0.05);
+}
+
+.uploadText {
+  font-weight: 500;
+  margin-bottom: 0.5rem;
+}
+
+.uploadSubtext {
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+}
+
+.fileList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.fileList li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.stageCard {
+  margin-bottom: 1rem;
+  background-color: var(--color-bg);
+}
