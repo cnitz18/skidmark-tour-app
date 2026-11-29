@@ -5,6 +5,7 @@ import ScreenshotParser from "../ScreenshotParser";
 import ChorleyConsole from "./ChorleyConsole";
 import DataFixes from "./DataFixes";
 import CacheManager from "./CacheManager";
+import AcImport from "./AcImport";
 import styles from "./AdminPortal.module.css";
 
 const API_BASE = process.env.REACT_APP_AMS2API;
@@ -196,6 +197,15 @@ const AdminPortal = ({ enums, lists }) => {
             </Nav.Item>
             <Nav.Item>
               <Nav.Link 
+                active={activeTab === 'ac-import'} 
+                className={styles.tabLink}
+                onClick={() => setActiveTab('ac-import')}
+              >
+                🏁 AC Import
+              </Nav.Link>
+            </Nav.Item>
+            <Nav.Item>
+              <Nav.Link 
                 active={activeTab === 'datafixes'} 
                 className={styles.tabLink}
                 onClick={() => setActiveTab('datafixes')}
@@ -236,6 +246,9 @@ const AdminPortal = ({ enums, lists }) => {
         <div className={`${styles.tabContent} motion-fade-in`}>
           {activeTab === 'import' && (
             <ScreenshotParser enums={enums} lists={lists} embedded={true} />
+          )}
+          {activeTab === 'ac-import' && (
+            <AcImport />
           )}
           {activeTab === 'datafixes' && (
             <DataFixes 

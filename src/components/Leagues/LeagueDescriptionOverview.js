@@ -29,24 +29,45 @@ const LeagueDescriptionOverview = ({ league, standings, lists, leagueHistory, on
 
   // Fetch most recent race results (used in active view)
   useEffect(() => {
+    const sessionTs = (r) => r.game === 'AC' ? new Date(r.session_date).getTime() / 1000 : r.start_time;
     const recent = [...(leagueHistory || [])]
-      .sort((a, b) => b.start_time - a.start_time)
+      .sort((a, b) => sessionTs(b) - sessionTs(a))
       .slice(0, 3);
     setRecentRaces(recent);
     setShowRecentRacesSpinner(false);
   }, [leagueHistory]);
 
   useEffect(() => {
-    const racesWithStage = recentRaces?.filter(r => r.stages?.race1?.id && r.finished !== false);
-    if (!racesWithStage?.length) return;
-    const stageIds = racesWithStage.map(race => race.stages.race1.id);
-    getAPIData(`/api/batchupload/sms_stats_data/results/bulk/?stage_ids=${stageIds.join(',')}`)
-      .then(resultsByStage => {
-        const obj = {};
-        racesWithStage.forEach(race => { obj[race.id] = resultsByStage?.[race.stages.race1.id] || null; });
-        setRecentRaceResults(obj);
-      })
-      .catch(() => setRecentRaceResults({}));
+    const ams2Races = recentRaces?.filter(r => r.game !== 'AC' && r.stages?.race1?.id && r.finished !== false);
+    const acRaces = recentRaces?.filter(r => r.game === 'AC' && r.finished !== false)
+      .map(r => ({ ...r, raceStage: [...(r.stages || [])].reverse().find(s => s.stage_type === 'RACE') }))
+      .filter(r => r.raceStage);
+
+    const tasks = [];
+    if (ams2Races?.length) {
+      const stageIds = ams2Races.map(race => race.stages.race1.id);
+      tasks.push(
+        getAPIData(`/api/batchupload/sms_stats_data/results/bulk/?stage_ids=${stageIds.join(',')}`)
+          .then(resultsByStage => {
+            const obj = {};
+            ams2Races.forEach(race => { obj[race.id] = resultsByStage?.[race.stages.race1.id] || null; });
+            return obj;
+          })
+          .catch(() => ({}))
+      );
+    }
+    if (acRaces?.length) {
+      tasks.push(
+        Promise.all(acRaces.map(race =>
+          getAPIData(`/api/ac-results/stage-results/?stage_id=${race.raceStage.id}`)
+            .then(results => [race.id, (results || []).map(r => ({ RacePosition: r.position, name: r.driver_name }))])
+            .catch(() => [race.id, null])
+        )).then(entries => Object.fromEntries(entries))
+      );
+    }
+
+    if (!tasks.length) return;
+    Promise.all(tasks).then(objs => setRecentRaceResults(Object.assign({}, ...objs)));
   }, [recentRaces]);
 
   // Closest finish: loads independently, only for completed seasons
@@ -55,27 +76,48 @@ const LeagueDescriptionOverview = ({ league, standings, lists, leagueHistory, on
       setClosestFinishLoading(false);
       return;
     }
-    const racesWithId = leagueHistory.filter(h => h.stages?.race1?.id && h.finished !== false);
-    if (!racesWithId.length) { setClosestFinishLoading(false); return; }
+    const ams2Races = leagueHistory.filter(h => h.game !== 'AC' && h.stages?.race1?.id && h.finished !== false);
+    const acRaces = leagueHistory.filter(h => h.game === 'AC' && h.finished !== false)
+      .map(h => ({ ...h, raceStage: [...(h.stages || [])].reverse().find(s => s.stage_type === 'RACE') }))
+      .filter(h => h.raceStage);
+    if (!ams2Races.length && !acRaces.length) { setClosestFinishLoading(false); return; }
 
-    const stageIds = racesWithId.map(h => h.stages.race1.id);
-    getAPIData(`/api/batchupload/sms_stats_data/results/bulk/?stage_ids=${stageIds.join(',')}`)
-      .then(resultsByStage => {
-        const results = racesWithId.map(h => {
-          const stageResults = resultsByStage?.[h.stages.race1.id];
-          const p1 = stageResults?.find(r => r.RacePosition === 1);
-          const p2 = stageResults?.find(r => r.RacePosition === 2);
-          if (!p1?.TotalTime || !p2?.TotalTime) return null;
-          const gap = p2.TotalTime - p1.TotalTime;
-          // Exclude lapped cars (gap > 2 min) and invalid data
-          if (gap <= 0 || gap > 120000) return null;
-          return {
-            gapMs: gap,
-            trackName: NameMapper.fromTrackApiName(NameMapper.fromTrackId(h.setup?.TrackId, lists?.tracks?.list)) || 'Unknown Track',
-            raceId: h.id
-          };
-        });
-        const valid = results.filter(Boolean);
+    const ams2Task = ams2Races.length
+      ? getAPIData(`/api/batchupload/sms_stats_data/results/bulk/?stage_ids=${ams2Races.map(h => h.stages.race1.id).join(',')}`)
+          .then(resultsByStage => ams2Races.map(h => {
+            const stageResults = resultsByStage?.[h.stages.race1.id];
+            const p1 = stageResults?.find(r => r.RacePosition === 1);
+            const p2 = stageResults?.find(r => r.RacePosition === 2);
+            if (!p1?.TotalTime || !p2?.TotalTime) return null;
+            const gap = p2.TotalTime - p1.TotalTime;
+            if (gap <= 0 || gap > 120000) return null;
+            return {
+              gapMs: gap,
+              trackName: NameMapper.fromTrackApiName(NameMapper.fromTrackId(h.setup?.TrackId, lists?.tracks?.list)) || 'Unknown Track',
+              raceId: h.id
+            };
+          }))
+          .catch(() => [])
+      : Promise.resolve([]);
+
+    const acTask = acRaces.length
+      ? Promise.all(acRaces.map(h =>
+          getAPIData(`/api/ac-results/stage-results/?stage_id=${h.raceStage.id}`)
+            .then(stageResults => {
+              const p1 = stageResults?.find(r => r.position === 1);
+              const p2 = stageResults?.find(r => r.position === 2);
+              if (!p1?.total_time_ms || !p2?.total_time_ms) return null;
+              const gap = p2.total_time_ms - p1.total_time_ms;
+              if (gap <= 0 || gap > 120000) return null;
+              return { gapMs: gap, trackName: NameMapper.fromAcTrackName(h.track_name), raceId: h.id };
+            })
+            .catch(() => null)
+        ))
+      : Promise.resolve([]);
+
+    Promise.all([ams2Task, acTask])
+      .then(([ams2Results, acResults]) => {
+        const valid = [...ams2Results, ...acResults].filter(Boolean);
         if (valid.length) {
           setClosestFinish(valid.reduce((min, cur) => cur.gapMs < min.gapMs ? cur : min));
         }
@@ -231,7 +273,7 @@ const LeagueDescriptionOverview = ({ league, standings, lists, leagueHistory, on
                 <div>
                   <div className={styles.nextRaceLabel}>Next Race</div>
                   <div className={styles.nextRaceTrack}>
-                    {NameMapper.fromTrackId(nextRace.track, lists?.tracks?.list)}
+                    {NameMapper.trackNameForLeagueRace(nextRace, league, lists)}
                   </div>
                   <div className={styles.nextRaceMeta}>
                     <span>{format(new Date(nextRace.date), 'EEEE, MMMM d')}</span>
@@ -296,14 +338,18 @@ const LeagueDescriptionOverview = ({ league, standings, lists, leagueHistory, on
                   </div>
                 ) : race ? (() => {
                   const results = recentRaceResults[race.id];
+                  const trackName = race.game === 'AC'
+                    ? NameMapper.fromAcTrackName(race.track_name)
+                    : NameMapper.fromTrackId(race.setup?.TrackId, lists?.tracks?.list);
+                  const raceDate = race.game === 'AC' ? new Date(race.session_date) : (new Date(0)).setUTCSeconds(race.start_time);
                   return (
                     <div className="p-3">
                       <div className="d-flex justify-content-between align-items-center mb-2">
                         <strong className="small">
-                          {NameMapper.fromTrackId(race.setup.TrackId, lists?.tracks?.list)}
+                          {trackName}
                         </strong>
                         <small className="text-muted">
-                          {format((new Date(0)).setUTCSeconds(race.start_time), 'MMM d')}
+                          {format(raceDate, 'MMM d')}
                         </small>
                       </div>
                       {results ? (

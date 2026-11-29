@@ -87,5 +87,35 @@ class NameMapper {
     static fromTrackApiName(apiName) {
         return apiNameMappings.tracks?.[apiName] ?? apiName;
     }
+
+    // Assetto Corsa track/car identifiers are raw strings (e.g. "ks_mazda_mx5_cup"),
+    // not numeric ids — no curated reference list yet, just prettify the raw key.
+    static fromAcTrackName(trackName) {
+        if (!trackName) return "Unknown Track";
+        return trackName
+            .replace(/^ks_/, "")
+            .split(/[_-]/)
+            .map((seg) => seg.charAt(0).toUpperCase() + seg.slice(1))
+            .join(" ");
+    }
+
+    static fromAcCarModel(carModel) {
+        if (!carModel) return "Unknown Car";
+        return carModel
+            .replace(/^ks_/, "")
+            .split(/[_-]/)
+            .map((seg) => seg.charAt(0).toUpperCase() + seg.slice(1))
+            .join(" ");
+    }
+
+    // Game-aware track display name for a league schedule/race entry. AMS2 races carry
+    // a numeric `track` id (looked up against lists.tracks.list); AC races carry a raw
+    // string `track_name` directly on the entry.
+    static trackNameForLeagueRace(race, league, lists) {
+        if (league?.game === "AC") {
+            return NameMapper.fromAcTrackName(race?.track_name);
+        }
+        return NameMapper.fromTrackApiName(NameMapper.fromTrackId(race?.track, lists?.tracks?.list)) || "Unknown Track";
+    }
 }
 export default NameMapper;

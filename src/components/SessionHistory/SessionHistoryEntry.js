@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { IoInformationCircleOutline } from "react-icons/io5";
 import NameMapper from "../../utils/Classes/NameMapper";
 import SessionHistoryDetailsModal from "./SessionHistoryDetailsModal";
+import GameBadge from "../shared/GameBadge";
 
 const SessionHistoryEntry = ({ data, enums, lists, showLeagueInfo }) => {
   const [startTime, setStartTime] = useState(new Date());
@@ -157,6 +158,7 @@ const SessionHistoryEntry = ({ data, enums, lists, showLeagueInfo }) => {
               <h5 className="mobile-track-name">
                 {trackDisplayName}
                 {isFeature && <Badge className="ms-2 feature-badge" style={{fontSize: '0.6em', verticalAlign: 'middle'}}>Feature</Badge>}
+                <GameBadge game="AMS2" className="ms-2" />
               </h5>
               <span className="mobile-car-class">{vehicleClassDisplayName}</span>
             </div>
@@ -224,6 +226,7 @@ const SessionHistoryEntry = ({ data, enums, lists, showLeagueInfo }) => {
               <h5>
                 {trackDisplayName}
                 {isFeature && <Badge className="ms-3 feature-badge" style={{fontSize: '0.6em', verticalAlign: 'middle'}}>Feature</Badge>}
+                <GameBadge game="AMS2" className="ms-3" />
               </h5>
               <p>
                 {vehicleClassDisplayName}
