@@ -143,9 +143,7 @@ const LeagueDescriptionRules = ({ league, lists }) => {
                         <div key={race.id} className={styles.raceRow}>
                             <span className={styles.raceNum}>R{i + 1}</span>
                             <span className={styles.raceName}>
-                                {NameMapper.fromTrackApiName(
-                                    NameMapper.fromTrackId(race.track, lists?.tracks?.list)
-                                ) || `Track #${race.track}`}
+                                {NameMapper.trackNameForLeagueRace(race, league, lists) || `Track #${race.track}`}
                             </span>
                             {race.race_type && (
                                 <span

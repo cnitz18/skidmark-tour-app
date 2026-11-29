@@ -95,9 +95,13 @@ const CreateLeague = ({ lists }) => {
     // Which types earn the fastest-lap bonus
     const [flTypes, setFlTypes] = useState({ standard: false, feature: true, sprint: false, endurance: false });
 
+    // Game this league tracks results for — determines whether calendar rows use a
+    // numeric AMS2 track id or a free-text AC track name.
+    const [game, setGame] = useState('AMS2');
+
     // Calendar
     const defaultTrackId = parseInt(lists?.tracks?.list?.[0]?.id ?? 0);
-    const [races, setRaces] = useState([{ track: defaultTrackId, date: getCurrentLocalDateTime(), race_type: 'standard' }]);
+    const [races, setRaces] = useState([{ track: defaultTrackId, track_name: '', date: getCurrentLocalDateTime(), race_type: 'standard' }]);
 
     const [saving, setSaving] = useState(false);
 
@@ -113,9 +117,9 @@ const CreateLeague = ({ lists }) => {
             if (rows.some(r => !r.position || r.position <= 0 || !r.points || r.points <= 0)) return false;
         }
         if (races.length === 0) return false;
-        if (races.some(r => !r.track || !r.date)) return false;
+        if (races.some(r => !r.date || (game === 'AC' ? !r.track_name?.trim() : !r.track))) return false;
         return true;
-    }, [name, description, enabledTypes, scoringRows, races]);
+    }, [name, description, enabledTypes, scoringRows, races, game]);
 
     const [formValid, setFormValid] = useState(false);
     useEffect(() => { setFormValid(isValid()); }, [isValid]);
@@ -149,7 +153,7 @@ const CreateLeague = ({ lists }) => {
 
     // ── Calendar helpers ────────────────────────────────────────────────────
     const addRace = () => {
-        setRaces(prev => [...prev, { track: defaultTrackId, date: getCurrentLocalDateTime(), race_type: 'standard' }]);
+        setRaces(prev => [...prev, { track: defaultTrackId, track_name: '', date: getCurrentLocalDateTime(), race_type: 'standard' }]);
     };
 
     const updateRace = (idx, field, value) => {
@@ -183,10 +187,16 @@ const CreateLeague = ({ lists }) => {
             description: description.trim(),
             img: imgUrl.trim() || null,
             completed,
+            game,
             extraPointForFastestLap: fastestLapRaceTypesList.length > 0,
             fastestLapRaceTypes: fastestLapRaceTypesList.length > 0 ? fastestLapRaceTypesList : null,
             points,
-            races: races.map(r => ({ ...r, date: new Date(r.date).toISOString() })),
+            races: races.map(r => ({
+                date: new Date(r.date).toISOString(),
+                race_type: r.race_type,
+                track: game === 'AC' ? null : r.track,
+                track_name: game === 'AC' ? r.track_name.trim() : null,
+            })),
         };
 
         try {
@@ -236,6 +246,13 @@ const CreateLeague = ({ lists }) => {
                                 value={imgUrl}
                                 onChange={e => setImgUrl(e.target.value)}
                             />
+                        </Form.Group>
+                        <Form.Group className="mb-3">
+                            <div className={styles.fieldLabel}>Game</div>
+                            <Form.Select value={game} onChange={e => setGame(e.target.value)}>
+                                <option value="AMS2">Automobilista 2</option>
+                                <option value="AC">Assetto Corsa</option>
+                            </Form.Select>
                         </Form.Group>
                         <Form.Check
                             type="checkbox"
@@ -338,14 +355,22 @@ const CreateLeague = ({ lists }) => {
                             <div key={idx} className={styles.calendarRow}>
                                 <div>
                                     {idx === 0 && <div className={styles.fieldLabel}>Track</div>}
-                                    <Form.Select
-                                        value={race.track}
-                                        onChange={e => updateRace(idx, 'track', e.target.value)}
-                                    >
-                                        {lists?.tracks?.list?.map(track => (
-                                            <option key={track.id} value={track.id}>{track.name}</option>
-                                        ))}
-                                    </Form.Select>
+                                    {game === 'AC' ? (
+                                        <Form.Control
+                                            placeholder="e.g. monaco_gp22"
+                                            value={race.track_name}
+                                            onChange={e => updateRace(idx, 'track_name', e.target.value)}
+                                        />
+                                    ) : (
+                                        <Form.Select
+                                            value={race.track}
+                                            onChange={e => updateRace(idx, 'track', e.target.value)}
+                                        >
+                                            {lists?.tracks?.list?.map(track => (
+                                                <option key={track.id} value={track.id}>{track.name}</option>
+                                            ))}
+                                        </Form.Select>
+                                    )}
                                 </div>
                                 <div>
                                     {idx === 0 && <div className={styles.fieldLabel}>Date &amp; Time</div>}

@@ -151,7 +151,9 @@ function RoundPositionMatrix({ league, leagueDetails, lists }) {
     const trackLabels = rounds.map((week, i) => {
         const entry = sortedSchedule[i];
         if (!entry) return `R${week}`;
-        const fullName = NameMapper.fromTrackApiName(entry.track_name) ?? entry.track_name ?? `R${week}`;
+        const fullName = (league?.game === 'AC'
+            ? NameMapper.fromAcTrackName(entry.track_name)
+            : NameMapper.fromTrackApiName(entry.track_name)) ?? entry.track_name ?? `R${week}`;
         // Abbreviate: first two meaningful words
         const parts = fullName.split(' ');
         return parts.length > 1 ? `${parts[0]} ${parts[1]}` : parts[0];
@@ -218,14 +220,12 @@ const LeagueDescriptionStandings = ({league,tableSeries,leagueDetails,lists,show
     const TRACK_FALLBACKS = { 0: 'Circuit of the Americas' };
     const trackTotal = {};
     sortedRaces.forEach(r => {
-        const raw = NameMapper.fromTrackId(r.track, lists["tracks"]?.list);
-        const name = NameMapper.fromTrackApiName(raw) ?? raw ?? TRACK_FALLBACKS[r.track] ?? String(r.track);
+        const name = NameMapper.trackNameForLeagueRace(r, league, lists) ?? TRACK_FALLBACKS[r.track] ?? String(r.track);
         trackTotal[name] = (trackTotal[name] || 0) + 1;
     });
     const trackIdx = {};
     const xAxisLabels = sortedRaces.map(r => {
-        const raw = NameMapper.fromTrackId(r.track, lists["tracks"]?.list);
-        const name = NameMapper.fromTrackApiName(raw) ?? raw ?? TRACK_FALLBACKS[r.track] ?? String(r.track);
+        const name = NameMapper.trackNameForLeagueRace(r, league, lists) ?? TRACK_FALLBACKS[r.track] ?? String(r.track);
         if (trackTotal[name] > 1) {
             trackIdx[name] = (trackIdx[name] || 0) + 1;
             return `${name} (${trackIdx[name]})`;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import getAPIData from "../../utils/getAPIData";
 import SessionHistoryEntry from "./SessionHistoryEntry";
+import AcSessionHistoryEntry from "./AcSessionHistoryEntry";
 import PageHeader from "../shared/PageHeader";
 import { Spinner, Container, Row, Col, Form, Pagination } from "react-bootstrap";
 import LoadingOverlay from 'react-loading-overlay-ts';
@@ -83,7 +84,7 @@ const SessionHistory = ({ enums, lists }) => {
   }
   function fetchCurrentPage(){
     setShowMiniSpinner(true)
-    getAPIData("/api/batchupload/sms_stats_data/?page=" + curPage + "&filter=" + filter + "&sort=" + (sortOptionSelected === "dateAsc" ? "asc" : "desc"))
+    getAPIData("/api/race-history/?page=" + curPage + "&filter=" + filter + "&sort=" + (sortOptionSelected === "dateAsc" ? "asc" : "desc"))
     .then((res) => {
       if (res) {
         setShowErrorPage(false);
@@ -114,7 +115,7 @@ const SessionHistory = ({ enums, lists }) => {
     <Container>
       <PageHeader 
         title="Race History" 
-        subtitle="All of our weekly Automobilista 2 races."
+        subtitle="All of our weekly Automobilista 2 and Assetto Corsa races."
         />
       {showSpinner ? (
 
@@ -155,7 +156,9 @@ const SessionHistory = ({ enums, lists }) => {
                     {
                       history
                       .map((h, i) => 
-                        <SessionHistoryEntry key={i} data={h} enums={enums} lists={lists} showLeagueInfo={true}/>
+                        h.game === "AC"
+                          ? <AcSessionHistoryEntry key={i} data={h} showLeagueInfo={true}/>
+                          : <SessionHistoryEntry key={i} data={h} enums={enums} lists={lists} showLeagueInfo={true}/>
                       ) 
                     }
                   

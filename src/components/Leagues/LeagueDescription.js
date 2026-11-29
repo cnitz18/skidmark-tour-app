@@ -143,7 +143,8 @@ const LeagueDescription = ({ enums, lists }) => {
                 setIsDetailsLoading(false);
             })
 
-            getAPIData('/api/batchupload/sms_stats_data/?league=' + league.id + '&per_page=100')
+            // Unified feed so AC leagues' sessions show up here too (each item tagged `game`).
+            getAPIData('/api/race-history/?league=' + league.id + '&per_page=100')
             .then((res) => {
                 setLeagueHistory([...res.data])
             }).catch((err) => {

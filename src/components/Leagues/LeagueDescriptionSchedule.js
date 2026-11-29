@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Spinner, Row } from "react-bootstrap";
 import SessionHistoryEntry from "../SessionHistory/SessionHistoryEntry";
+import AcSessionHistoryEntry from "../SessionHistory/AcSessionHistoryEntry";
 import NameMapper from "../../utils/Classes/NameMapper";
 import { Table, TableHead, TableBody, TableRow, TableCell, Chip } from "@mui/material";
 import { format } from 'date-fns';
@@ -51,11 +52,18 @@ const LeagueDescriptionSchedule = ({ showHistorySpinner, leagueHistory, enums, l
   const completedCount = sortedRaces.filter(r => r.completed).length;
 
   const resolveRoundHistoryRaceId = (roundRace) => {
-    if (!roundRace?.track || !roundRace?.date || !leagueHistory?.length) return null;
-    const targetTs = new Date(roundRace.date).getTime() / 1000;
+    if (!roundRace?.date || !leagueHistory?.length) return null;
+    const targetTs = new Date(roundRace.date).getTime();
+    const isAc = league?.game === 'AC';
     const matching = leagueHistory
-      .filter((h) => h?.setup?.TrackId === roundRace.track && h?.id && h?.start_time)
-      .sort((a, b) => Math.abs(a.start_time - targetTs) - Math.abs(b.start_time - targetTs));
+      .filter((h) => isAc
+        ? (h?.game === 'AC' && h?.track_name === roundRace.track_name && h?.id)
+        : (h?.game !== 'AC' && h?.setup?.TrackId === roundRace.track && h?.id && h?.start_time))
+      .sort((a, b) => {
+        const aTs = isAc ? new Date(a.session_date).getTime() : a.start_time * 1000;
+        const bTs = isAc ? new Date(b.session_date).getTime() : b.start_time * 1000;
+        return Math.abs(aTs - targetTs) - Math.abs(bTs - targetTs);
+      });
     return matching[0]?.id || null;
   };
 
@@ -87,7 +95,7 @@ const LeagueDescriptionSchedule = ({ showHistorySpinner, leagueHistory, enums, l
           <div className={styles.roundStrip}>
             {sortedRaces.map((r, i) => {
               const status = r.completed ? 'done' : (i === nextRaceIndex ? 'next' : 'future');
-              const trackName = NameMapper.fromTrackApiName(NameMapper.fromTrackId(r.track, lists?.tracks?.list) || '') || `Rd ${i + 1}`;
+              const trackName = NameMapper.trackNameForLeagueRace(r, league, lists) || `Rd ${i + 1}`;
               // Abbreviate to first word of track name for the dot label
               const shortTrack = trackName.split(' ')[0];
               const roundRaceId = resolveRoundHistoryRaceId(r);
@@ -130,7 +138,7 @@ const LeagueDescriptionSchedule = ({ showHistorySpinner, leagueHistory, enums, l
                     <TableRow key={i}>
                       <TableCell sx={{ textAlign: 'center' }}>{i + 1}</TableCell>
                       <TableCell>{format(new Date(r.date), 'PPp')}</TableCell>
-                      <TableCell>{NameMapper.fromTrackApiName(NameMapper.fromTrackId(r.track, lists?.tracks?.list) || '') || '—'}</TableCell>
+                      <TableCell>{NameMapper.trackNameForLeagueRace(r, league, lists) || '—'}</TableCell>
                       <TableCell sx={{ textAlign: 'center' }}>
                         {r.race_type
                           ? <Chip size="small" label={TYPE_LABELS[r.race_type] ?? r.race_type} color={TYPE_MUI_COLORS[r.race_type] ?? 'default'} variant="outlined" />
@@ -164,10 +172,16 @@ const LeagueDescriptionSchedule = ({ showHistorySpinner, leagueHistory, enums, l
       {!showHistorySpinner && leagueHistory?.length ? (
         <Row className="motion-stagger">
           {[...leagueHistory]
-            .sort((a, b) => sortAsc ? a.end_time - b.end_time : b.end_time - a.end_time)
+            .sort((a, b) => {
+              const aTs = a.game === 'AC' ? new Date(a.session_date).getTime() / 1000 : a.end_time;
+              const bTs = b.game === 'AC' ? new Date(b.session_date).getTime() / 1000 : b.end_time;
+              return sortAsc ? aTs - bTs : bTs - aTs;
+            })
             .map((h, i) => (
               <div key={i} id={`race-${h.id}`} className="w-100 px-0" style={{ flex: '0 0 100%' }}>
-                <SessionHistoryEntry data={h} enums={enums} lists={lists} />
+                {h.game === 'AC'
+                  ? <AcSessionHistoryEntry data={h} />
+                  : <SessionHistoryEntry data={h} enums={enums} lists={lists} />}
               </div>
             ))
           }

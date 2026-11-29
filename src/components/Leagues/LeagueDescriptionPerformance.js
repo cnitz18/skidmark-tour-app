@@ -764,6 +764,18 @@ const LeagueDescriptionPerformance = ({ showHistorySpinner, league, leagueHistor
     );
   }
 
+  // Driver form/consistency/peak-performance analytics here are built on AMS2's
+  // HistoryStageResult shape (RacePosition/FastestLapTime/weeks of nested stage data).
+  // Rather than port this whole analytics pipeline sight-unseen against AC's different
+  // shape, we intentionally say so instead of guessing — revisit once there's demand.
+  if (league?.game === 'AC') {
+    return (
+      <Container className="text-center p-5">
+        <p className="text-muted mb-0">Performance analytics for Assetto Corsa leagues isn't available yet.</p>
+      </Container>
+    );
+  }
+
   return (
     <Container fluid className="perf-analytics p-0">
       {/* Driver Picker */}
