@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Row, Col, Card, Button, Form, Spinner, Badge, Nav, Alert, Table } from "react-bootstrap";
+import GameBadge from "../../shared/GameBadge";
 import styles from "./ChorleyConsole.module.css";
 
 const CHORLEY_API = process.env.REACT_APP_BOT_SERVER_URL || 'http://localhost:3001';
 const BOT_TOKEN = process.env.REACT_APP_BOT_SERVER_TOKEN || '';
+const raceKey = (race) => `${race.game || 'AMS2'}-${race.id}`;
 
 const getHeaders = (includeContentType = false) => {
   const headers = { 'X-API-KEY': BOT_TOKEN };
@@ -178,7 +180,10 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
     setBroadcastResult(null);
     
     try {
-      const url = `${CHORLEY_API}/racesummary/${selectedRace.id}/${withLeague ? '?with-league=true' : ''}`;
+      const params = new URLSearchParams();
+      if (withLeague) params.set('with-league', 'true');
+      const game = selectedRace.game || 'AMS2';
+      const url = `${CHORLEY_API}/racesummary/${game}/${selectedRace.id}/?${params.toString()}`;
       const response = await fetch(url, {
         method: 'POST',
         headers: getHeaders()
@@ -418,6 +423,7 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                       <tr>
                         <th></th>
                         <th>Date</th>
+                        <th>Game</th>
                         <th>Track</th>
                         <th>Class</th>
                         <th>League</th>
@@ -426,19 +432,20 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                     <tbody>
                       {recentRaces.map((race) => (
                         <tr 
-                          key={race.id}
-                          className={`${styles.raceRow} ${selectedRace?.id === race.id ? styles.selected : ''}`}
+                          key={raceKey(race)}
+                          className={`${styles.raceRow} ${selectedRace && raceKey(selectedRace) === raceKey(race) ? styles.selected : ''}`}
                           onClick={() => handleSelectRace(race)}
                         >
                           <td>
                             <Form.Check 
                               type="radio"
-                              checked={selectedRace?.id === race.id}
+                              checked={selectedRace !== null && raceKey(selectedRace) === raceKey(race)}
                               onChange={() => handleSelectRace(race)}
                               className={styles.radioCheck}
                             />
                           </td>
                           <td>{race.end_time_formatted}</td>
+                          <td><GameBadge game={race.game} /></td>
                           <td>{race.track_name}</td>
                           <td>{race.vehicle_class_name}</td>
                           <td>

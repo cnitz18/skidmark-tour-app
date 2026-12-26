@@ -314,7 +314,7 @@ const DataFixes = ({ recentRaces = [], racesLoading = false, onRefreshRaces }) =
                       className={styles.formControl}
                     >
                       <option value="">Choose a recent race...</option>
-                      {recentRaces.map(race => (
+                      {recentRaces.filter((race) => (race.game || 'AMS2') === 'AMS2').map(race => (
                         <option key={race.id} value={race.id}>
                           #{race.id} - {race.track_name} ({race.vehicle_class_name}) - {race.end_time_formatted}
                         </option>
