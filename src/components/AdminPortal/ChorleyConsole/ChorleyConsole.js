@@ -338,18 +338,36 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
 
   const decideEditorialDraft = async (night, kind, action) => {
     const saved = action === 'approve' ? await saveEditorialDraft(night, kind) : null;
-    const revision = saved?.draft?.revision ?? night[kind].revision;
-    if (action === 'approve' && revision == null) {
+    const draftRevision = saved?.draft?.draft_revision
+      ?? saved?.draft?.revision
+      ?? night[kind].draft_revision
+      ?? night[kind].revision;
+    if (action === 'approve' && draftRevision == null) {
       throw new Error(`Cannot approve ${kind}: the saved draft did not include a revision`);
     }
 
     const response = await fetch(`${API_BASE}/api/chorley/race-nights/${night.id}/decision/`, {
       method: 'POST',
       headers: adminHeaders(true),
-      body: JSON.stringify({ kind, action, ...(action === 'approve' ? { revision } : {}) }),
+      body: JSON.stringify({ kind, action, ...(action === 'approve' ? { draft_revision: draftRevision } : {}) }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Failed to ${action} ${kind}: ${response.status}`);
+    if (action === 'approve') {
+      try {
+        const syncResponse = await fetch(`${CHORLEY_API}/editorial/race-night/${night.id}/sync?kind=${kind}`, {
+          method: 'POST',
+          headers: getHeaders(true),
+          body: JSON.stringify({ kind }),
+        });
+        if (!syncResponse.ok) {
+          const syncData = await syncResponse.json().catch(() => ({}));
+          console.warn('Web approval saved, but Discord sync failed:', syncData.error || syncResponse.status);
+        }
+      } catch (syncError) {
+        console.warn('Web approval saved, but Chorley is unavailable for Discord sync:', syncError);
+      }
+    }
     await fetchRaceNights();
   };
 
