@@ -322,22 +322,25 @@
 }
 
 .broadcastCard {
-  border: none;
+  border: 1px solid var(--color-border);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   border-radius: 8px;
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
 }
 
 .broadcastCardHeader {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background-color: #f8f9fa;
-  border-bottom: 1px solid #e9ecef;
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-bottom: 1px solid var(--color-border);
   font-weight: 600;
 }
 
 .broadcastDescription {
-  color: #6c757d;
+  color: var(--color-text-secondary);
   margin-bottom: 1rem;
 }
 
@@ -353,22 +356,28 @@
 .tableContainer {
   max-height: 350px;
   overflow-y: auto;
-  border: 1px solid #e9ecef;
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   margin-bottom: 1rem;
+  background: var(--color-bg-elevated);
 }
 
 .raceTable {
   margin-bottom: 0;
+  --bs-table-bg: var(--color-bg-elevated);
+  --bs-table-color: var(--color-text);
+  --bs-table-border-color: var(--color-border);
+  --bs-table-hover-bg: var(--color-bg);
+  --bs-table-hover-color: var(--color-text);
 }
 
 .raceTable thead th {
   position: sticky;
   top: 0;
-  background-color: #f8f9fa;
-  border-bottom: 2px solid #dee2e6;
+  background: var(--color-bg);
+  border-bottom: 2px solid var(--color-border);
   font-size: 0.85rem;
-  color: #495057;
+  color: var(--color-text-secondary);
 }
 
 .raceRow {
@@ -377,16 +386,17 @@
 }
 
 .raceRow:hover {
-  background-color: #f8f9fa;
+  background: var(--color-bg);
 }
 
 .raceRow.selected {
-  background-color: #e7f1ff;
+  background: color-mix(in srgb, var(--color-accent) 18%, var(--color-bg-elevated));
 }
 
 .raceRow td {
   vertical-align: middle;
   font-size: 0.9rem;
+  color: var(--color-text);
 }
 
 .radioCheck {
@@ -394,11 +404,12 @@
 }
 
 .noLeague {
-  color: #adb5bd;
+  color: var(--color-text-secondary);
 }
 
 .broadcastControls {
-  background-color: #f8f9fa;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 1rem;
   margin-top: 1rem;
@@ -406,7 +417,7 @@
 
 .selectedInfo {
   margin-bottom: 1rem;
-  color: #212529;
+  color: var(--color-text);
 }
 
 .optionsRow {
@@ -428,4 +439,106 @@
 .resultAlert {
   margin-top: 1rem;
   margin-bottom: 0;
+}
+
+.previewBroadcastCard {
+  margin-bottom: 1.25rem;
+}
+
+.previewRounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.editorialPanel {
+  padding: 0;
+}
+
+.storyCard,
+.driverCard {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  margin-bottom: 1rem;
+  box-shadow: none;
+}
+
+.storyHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  background-color: var(--color-bg);
+}
+
+.roundList,
+.aliasList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.roundItem {
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.storyDraft {
+  border-top: 1px solid var(--color-border);
+  padding-top: 1rem;
+  margin-top: 1rem;
+}
+
+.storyDraftHeader,
+.storyActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.storyDraftHeader {
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.storyTextarea,
+.feedbackTextarea {
+  min-height: 8rem;
+  resize: vertical;
+}
+
+.feedbackTextarea {
+  min-height: 5.5rem;
+  margin-top: 0.75rem;
+}
+
+.storyActions {
+  margin-top: 0.75rem;
+}
+
+.newDriverForm,
+.aliasForm {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.aliasForm {
+  grid-template-columns: 150px minmax(160px, 1fr) minmax(190px, 1fr) auto;
+  align-items: end;
+  margin-bottom: 0;
+}
+
+@media (max-width: 768px) {
+  .newDriverForm,
+  .aliasForm {
+    grid-template-columns: 1fr;
+  }
 }

@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
 import { Card, Button, Form, Spinner, Alert, Table, Badge } from "react-bootstrap";
+import GameBadge from "../../shared/GameBadge";
 import styles from "./RaceBroadcast.module.css";
 
 const API_BASE = process.env.REACT_APP_AMS2API;
 const BOT_API = process.env.REACT_APP_BOT_SERVER_URL;
 const BOT_TOKEN = process.env.REACT_APP_BOT_SERVER_TOKEN;
+const raceKey = (race) => `${race.game || 'AMS2'}-${race.id}`;
 
 const RaceBroadcast = () => {
   const [races, setRaces] = useState([]);
@@ -57,7 +59,10 @@ const RaceBroadcast = () => {
     setBroadcastResult(null);
     
     try {
-      const url = `${BOT_API}/racesummary/${selectedRace.id}/${withLeague ? '?with-league=true' : ''}`;
+      const params = new URLSearchParams();
+      if (withLeague) params.set('with-league', 'true');
+      const game = selectedRace.game || 'AMS2';
+      const url = `${BOT_API}/racesummary/${game}/${selectedRace.id}/?${params.toString()}`;
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'X-API-KEY': BOT_TOKEN }
@@ -103,6 +108,7 @@ const RaceBroadcast = () => {
                   <tr>
                     <th></th>
                     <th>Date</th>
+                    <th>Game</th>
                     <th>Track</th>
                     <th>Class</th>
                     <th>League</th>
@@ -111,19 +117,20 @@ const RaceBroadcast = () => {
                 <tbody>
                   {races.map((race) => (
                     <tr 
-                      key={race.id}
-                      className={`${styles.raceRow} ${selectedRace?.id === race.id ? styles.selected : ''}`}
+                      key={raceKey(race)}
+                      className={`${styles.raceRow} ${selectedRace && raceKey(selectedRace) === raceKey(race) ? styles.selected : ''}`}
                       onClick={() => handleSelectRace(race)}
                     >
                       <td>
                         <Form.Check 
                           type="radio"
-                          checked={selectedRace?.id === race.id}
+                          checked={selectedRace !== null && raceKey(selectedRace) === raceKey(race)}
                           onChange={() => handleSelectRace(race)}
                           className={styles.radioCheck}
                         />
                       </td>
                       <td>{race.end_time_formatted}</td>
+                      <td><GameBadge game={race.game} /></td>
                       <td>{race.track_name}</td>
                       <td>{race.vehicle_class_name}</td>
                       <td>

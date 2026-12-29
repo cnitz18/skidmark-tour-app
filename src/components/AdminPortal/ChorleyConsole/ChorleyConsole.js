@@ -1,9 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Row, Col, Card, Button, Form, Spinner, Badge, Nav, Alert, Table } from "react-bootstrap";
+import GameBadge from "../../shared/GameBadge";
 import styles from "./ChorleyConsole.module.css";
 
 const CHORLEY_API = process.env.REACT_APP_BOT_SERVER_URL || 'http://localhost:3001';
+const API_BASE = process.env.REACT_APP_AMS2API;
 const BOT_TOKEN = process.env.REACT_APP_BOT_SERVER_TOKEN || '';
+const raceKey = (race) => `${race.game || 'AMS2'}-${race.id}`;
 
 const getHeaders = (includeContentType = false) => {
   const headers = { 'X-API-KEY': BOT_TOKEN };
@@ -35,6 +38,20 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
   const [withLeague, setWithLeague] = useState(true);
   const [broadcasting, setBroadcasting] = useState(false);
   const [broadcastResult, setBroadcastResult] = useState(null);
+  const [selectedPreviewNightId, setSelectedPreviewNightId] = useState('');
+  const [previewGenerating, setPreviewGenerating] = useState(false);
+  const [previewResult, setPreviewResult] = useState(null);
+  const [previewFeedback, setPreviewFeedback] = useState('');
+  const [forcePreviewRegeneration, setForcePreviewRegeneration] = useState(false);
+  const [editorialFeedback, setEditorialFeedback] = useState({});
+
+  const [raceNights, setRaceNights] = useState([]);
+  const [raceNightsLoading, setRaceNightsLoading] = useState(false);
+  const [editorialError, setEditorialError] = useState(null);
+  const [driverIdentities, setDriverIdentities] = useState([]);
+  const [driversLoading, setDriversLoading] = useState(false);
+  const [newDriverName, setNewDriverName] = useState('');
+  const [aliasDrafts, setAliasDrafts] = useState({});
 
   // Fetch status
   const fetchStatus = useCallback(async () => {
@@ -178,7 +195,10 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
     setBroadcastResult(null);
     
     try {
-      const url = `${CHORLEY_API}/racesummary/${selectedRace.id}/${withLeague ? '?with-league=true' : ''}`;
+      const params = new URLSearchParams();
+      if (withLeague) params.set('with-league', 'true');
+      const game = selectedRace.game || 'AMS2';
+      const url = `${CHORLEY_API}/racesummary/${game}/${selectedRace.id}/?${params.toString()}`;
       const response = await fetch(url, {
         method: 'POST',
         headers: getHeaders()
@@ -195,6 +215,128 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
       setBroadcasting(false);
     }
   }, [selectedRace, withLeague]);
+
+  const adminHeaders = useCallback((json = false) => ({
+    'X-Admin-Key': sessionStorage.getItem('adminKey') || '',
+    ...(json ? { 'Content-Type': 'application/json' } : {}),
+  }), []);
+
+  const fetchRaceNights = useCallback(async () => {
+    setRaceNightsLoading(true);
+    setEditorialError(null);
+    try {
+      const response = await fetch(`${API_BASE}/api/chorley/admin/race-nights/`, { headers: adminHeaders() });
+      if (!response.ok) throw new Error(`Failed to load Chorley drafts: ${response.status}`);
+      setRaceNights((await response.json()).race_nights || []);
+    } catch (err) {
+      setEditorialError(err.message);
+    } finally {
+      setRaceNightsLoading(false);
+    }
+  }, [adminHeaders]);
+
+  const fetchDrivers = useCallback(async () => {
+    setDriversLoading(true);
+    setEditorialError(null);
+    try {
+      const response = await fetch(`${API_BASE}/api/chorley/admin/drivers/`, { headers: adminHeaders() });
+      if (!response.ok) throw new Error(`Failed to load driver identities: ${response.status}`);
+      setDriverIdentities((await response.json()).drivers || []);
+    } catch (err) {
+      setEditorialError(err.message);
+    } finally {
+      setDriversLoading(false);
+    }
+  }, [adminHeaders]);
+
+  useEffect(() => {
+    if (activeTab === 'editorial' || activeTab === 'broadcast') fetchRaceNights();
+    if (activeTab === 'drivers') fetchDrivers();
+  }, [activeTab, fetchRaceNights, fetchDrivers]);
+
+  const updateDraftBody = (nightId, kind, body) => {
+    setRaceNights((nights) => nights.map((night) => night.id !== nightId
+      ? night
+      : { ...night, [kind]: { ...night[kind], body } }));
+  };
+
+  const saveEditorialDraft = async (night, kind) => {
+    const response = await fetch(`${API_BASE}/api/chorley/race-nights/${night.id}/draft/`, {
+      method: 'POST',
+      headers: adminHeaders(true),
+      body: JSON.stringify({
+        kind,
+        body: night[kind].body,
+        predictions: night[kind].predictions || [],
+        story_focus: night[kind].story_focus || '',
+      }),
+    });
+    if (!response.ok) throw new Error(`Failed to save ${kind}: ${response.status}`);
+    await fetchRaceNights();
+  };
+
+  const generateEditorialDraft = async (night, kind, feedback = '', force = false) => {
+    const response = await fetch(`${CHORLEY_API}/editorial/race-night/${night.id}/?kind=${kind}`, {
+      method: 'POST',
+      headers: getHeaders(true),
+      body: JSON.stringify({ feedback, force }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Failed to generate ${kind}: ${response.status}`);
+    await fetchRaceNights();
+    return data;
+  };
+
+  const generatePreviewNow = async () => {
+    if (!selectedPreviewNightId) return;
+    setPreviewGenerating(true);
+    setPreviewResult(null);
+    try {
+      const selected = raceNights.find((night) => String(night.id) === selectedPreviewNightId);
+      await generateEditorialDraft(selected, 'preview', previewFeedback, forcePreviewRegeneration);
+      setPreviewResult({ success: true, message: 'Preview draft refined and sent to the approval channel.' });
+    } catch (error) {
+      setPreviewResult({ success: false, message: error.message });
+    } finally {
+      setPreviewGenerating(false);
+    }
+  };
+
+  const decideEditorialDraft = async (night, kind, action) => {
+    const response = await fetch(`${API_BASE}/api/chorley/race-nights/${night.id}/decision/`, {
+      method: 'POST',
+      headers: adminHeaders(true),
+      body: JSON.stringify({ kind, action }),
+    });
+    if (!response.ok) throw new Error(`Failed to ${action} ${kind}: ${response.status}`);
+    await fetchRaceNights();
+  };
+
+  const createDriverIdentity = async (event) => {
+    event.preventDefault();
+    if (!newDriverName.trim()) return;
+    const response = await fetch(`${API_BASE}/api/chorley/admin/drivers/`, {
+      method: 'POST',
+      headers: adminHeaders(true),
+      body: JSON.stringify({ canonical_name: newDriverName.trim(), display_name: newDriverName.trim() }),
+    });
+    if (!response.ok) throw new Error(`Failed to create driver: ${response.status}`);
+    setNewDriverName('');
+    await fetchDrivers();
+  };
+
+  const addDriverAlias = async (driverId) => {
+    const draft = aliasDrafts[driverId];
+    if (!draft?.source || (!draft.alias && !draft.external_id)) return;
+    const response = await fetch(`${API_BASE}/api/chorley/admin/drivers/${driverId}/aliases/`, {
+      method: 'POST',
+      headers: adminHeaders(true),
+      body: JSON.stringify({ ...draft, verified: true }),
+    });
+    if (!response.ok) throw new Error(`Failed to add alias: ${response.status}`);
+    setAliasDrafts((current) => ({ ...current, [driverId]: { source: 'DISCORD', alias: '', external_id: '' } }));
+    await fetchDrivers();
+  };
 
   // Format uptime
   const formatUptime = (seconds) => {
@@ -215,6 +357,7 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
       second: '2-digit'
     });
   };
+  const selectedPreviewNight = raceNights.find((night) => String(night.id) === selectedPreviewNightId);
 
   return (
     <div className={styles.console}>
@@ -236,6 +379,24 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
             className={styles.subNavLink}
           >
             📡 Broadcast
+          </Nav.Link>
+        </Nav.Item>
+        <Nav.Item>
+          <Nav.Link
+            active={activeTab === 'editorial'}
+            onClick={() => setActiveTab('editorial')}
+            className={styles.subNavLink}
+          >
+            📝 Stories
+          </Nav.Link>
+        </Nav.Item>
+        <Nav.Item>
+          <Nav.Link
+            active={activeTab === 'drivers'}
+            onClick={() => setActiveTab('drivers')}
+            className={styles.subNavLink}
+          >
+            🪪 Drivers
           </Nav.Link>
         </Nav.Item>
         <Nav.Item>
@@ -389,9 +550,306 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
         </div>
       )}
 
+      {activeTab === 'editorial' && (
+        <div className={styles.editorialPanel}>
+          <Card className={styles.broadcastCard}>
+            <Card.Header className={styles.broadcastCardHeader}>
+              <span>Race-night previews and recaps</span>
+              <Button variant="outline-primary" size="sm" onClick={fetchRaceNights} disabled={raceNightsLoading}>
+                {raceNightsLoading ? <Spinner size="sm" /> : 'Refresh'}
+              </Button>
+            </Card.Header>
+            <Card.Body>
+              {editorialError && <Alert variant="danger">{editorialError}</Alert>}
+              {raceNightsLoading ? (
+                <div className={styles.loadingContainer}><Spinner /><span>Loading race nights...</span></div>
+              ) : raceNights.length === 0 ? (
+                <p className="text-muted mb-0">No upcoming or recent scheduled race nights.</p>
+              ) : raceNights.map((night) => (
+                <Card key={night.id} className={styles.storyCard}>
+                  <Card.Header className={styles.storyHeader}>
+                    <div>
+                      <strong>{night.league.name}</strong>
+                      <div className="text-muted small">
+                        {night.event_date} · {night.rounds.length} round{night.rounds.length === 1 ? '' : 's'}
+                      </div>
+                    </div>
+                    <Badge bg={night.league.game === 'AC' ? 'danger' : 'secondary'}>{night.league.game}</Badge>
+                  </Card.Header>
+                  <Card.Body>
+                    <div className={styles.roundList}>
+                      {night.rounds.map((round, index) => (
+                        <span key={round.id} className={styles.roundItem}>
+                          R{index + 1}: {round.track_name || `Track ${round.track_id}`} {round.race_type ? `(${round.race_type})` : ''}
+                        </span>
+                      ))}
+                    </div>
+                    {['preview', 'recap'].map((kind) => (
+                      <div key={kind} className={styles.storyDraft}>
+                        <div className={styles.storyDraftHeader}>
+                          <strong>{kind === 'preview' ? 'Preview' : 'Recap'}</strong>
+                          <Badge bg={night[kind].status === 'sent' ? 'success' : night[kind].status === 'awaiting_approval' ? 'warning' : 'secondary'}>
+                            {night[kind].status.replaceAll('_', ' ')}
+                          </Badge>
+                        </div>
+                        <Form.Control
+                          as="textarea"
+                          rows={5}
+                          value={night[kind].body || ''}
+                          placeholder={night[kind].status === 'pending' ? 'Chorley has not drafted this yet.' : ''}
+                          disabled={night[kind].status === 'sending' || night[kind].status === 'sent'}
+                          onChange={(event) => updateDraftBody(night.id, kind, event.target.value)}
+                          className={styles.storyTextarea}
+                        />
+                        <div className={styles.storyActions}>
+                          <Button
+                            size="sm"
+                            variant="outline-primary"
+                            disabled={!night[kind].body || night[kind].status === 'sending' || night[kind].status === 'sent'}
+                            onClick={() => saveEditorialDraft(night, kind).catch((error) => setEditorialError(error.message))}
+                          >
+                            Save edits
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="success"
+                            disabled={!night[kind].body || night[kind].status === 'sending' || night[kind].status === 'sent' || night[kind].status === 'skipped'}
+                            onClick={() => decideEditorialDraft(night, kind, 'approve').catch((error) => setEditorialError(error.message))}
+                          >
+                            Approve and send
+                          </Button>
+                          <Form.Control
+                            as="textarea"
+                            rows={2}
+                            value={editorialFeedback[`${night.id}-${kind}`] || ''}
+                            placeholder="Feedback for Chorley: what should change?"
+                            onChange={(event) => setEditorialFeedback((current) => ({ ...current, [`${night.id}-${kind}`]: event.target.value }))}
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline-secondary"
+                            disabled={night[kind].status === 'sending' || !editorialFeedback[`${night.id}-${kind}`]?.trim()}
+                            onClick={() => generateEditorialDraft(
+                              night,
+                              kind,
+                              editorialFeedback[`${night.id}-${kind}`],
+                              ['sent', 'skipped'].includes(night[kind].status)
+                            ).catch((error) => setEditorialError(error.message))}
+                          >
+                            Refine with feedback
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline-dark"
+                            disabled={night[kind].status === 'sending'}
+                            onClick={() => generateEditorialDraft(
+                              night,
+                              kind,
+                              '',
+                              ['sent', 'skipped'].includes(night[kind].status)
+                            ).catch((error) => setEditorialError(error.message))}
+                          >
+                            Start over
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline-danger"
+                            disabled={night[kind].status === 'sending' || night[kind].status === 'sent' || night[kind].status === 'skipped'}
+                            onClick={() => decideEditorialDraft(night, kind, 'skip').catch((error) => setEditorialError(error.message))}
+                          >
+                            Skip
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </Card.Body>
+                </Card>
+              ))}
+            </Card.Body>
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'drivers' && (
+        <div className={styles.editorialPanel}>
+          <Card className={styles.broadcastCard}>
+            <Card.Header className={styles.broadcastCardHeader}>
+              <span>Canonical driver identities</span>
+              <Button variant="outline-primary" size="sm" onClick={fetchDrivers} disabled={driversLoading}>
+                {driversLoading ? <Spinner size="sm" /> : 'Refresh'}
+              </Button>
+            </Card.Header>
+            <Card.Body>
+              {editorialError && <Alert variant="danger">{editorialError}</Alert>}
+              <Form onSubmit={(event) => createDriverIdentity(event).catch((error) => setEditorialError(error.message))} className={styles.newDriverForm}>
+                <Form.Control
+                  value={newDriverName}
+                  onChange={(event) => setNewDriverName(event.target.value)}
+                  placeholder="Canonical driver name"
+                />
+                <Button type="submit" disabled={!newDriverName.trim()}>Add driver</Button>
+              </Form>
+              {driversLoading ? (
+                <div className={styles.loadingContainer}><Spinner /><span>Loading identities...</span></div>
+              ) : driverIdentities.map((driver) => {
+                const aliasDraft = aliasDrafts[driver.id] || { source: 'DISCORD', alias: '', external_id: '' };
+                return (
+                  <Card key={driver.id} className={styles.driverCard}>
+                    <Card.Header className={styles.storyHeader}>
+                      <strong>{driver.display_name || driver.canonical_name}</strong>
+                      <Badge bg="secondary">{driver.aliases.length} aliases</Badge>
+                    </Card.Header>
+                    <Card.Body>
+                      <div className={styles.aliasList}>
+                        {driver.aliases.map((alias, index) => (
+                          <Badge key={`${alias.source}-${alias.external_id}-${index}`} bg={alias.source === 'DISCORD' ? 'info' : 'dark'} text={alias.source === 'DISCORD' ? 'dark' : undefined}>
+                            {alias.source}: {alias.alias || alias.external_id}
+                          </Badge>
+                        ))}
+                      </div>
+                      <div className={styles.aliasForm}>
+                        <Form.Select
+                          value={aliasDraft.source}
+                          onChange={(event) => setAliasDrafts((current) => ({ ...current, [driver.id]: { ...aliasDraft, source: event.target.value } }))}
+                        >
+                          <option value="DISCORD">Discord</option>
+                          <option value="AMS2">AMS2</option>
+                          <option value="AC">Assetto Corsa</option>
+                          <option value="STEAM">Steam</option>
+                          <option value="LEGACY">Legacy</option>
+                        </Form.Select>
+                        <Form.Control
+                          value={aliasDraft.alias}
+                          onChange={(event) => setAliasDrafts((current) => ({ ...current, [driver.id]: { ...aliasDraft, alias: event.target.value } }))}
+                          placeholder="Display/name alias"
+                        />
+                        <Form.Control
+                          value={aliasDraft.external_id}
+                          onChange={(event) => setAliasDrafts((current) => ({ ...current, [driver.id]: { ...aliasDraft, external_id: event.target.value } }))}
+                          placeholder={aliasDraft.source === 'DISCORD' ? 'Discord user ID' : 'Stable external ID (optional)'}
+                        />
+                        <Button onClick={() => addDriverAlias(driver.id).catch((error) => setEditorialError(error.message))}>Add alias</Button>
+                      </div>
+                    </Card.Body>
+                  </Card>
+                );
+              })}
+            </Card.Body>
+          </Card>
+        </div>
+      )}
+
       {/* Broadcast Tab */}
       {activeTab === 'broadcast' && (
         <div className={styles.broadcastPanel}>
+          <Card className={`${styles.broadcastCard} ${styles.previewBroadcastCard}`}>
+            <Card.Header className={styles.broadcastCardHeader}>
+              <span>Race Preview Broadcast</span>
+              <Button variant="outline-primary" size="sm" onClick={fetchRaceNights} disabled={raceNightsLoading}>
+                {raceNightsLoading ? <Spinner size="sm" /> : 'Refresh'}
+              </Button>
+            </Card.Header>
+            <Card.Body>
+              <p className={styles.broadcastDescription}>
+                Generate one preview for the full race night, review it, then approve it for Discord.
+              </p>
+              <Form.Group className="mb-3">
+                <Form.Label>Race night</Form.Label>
+                <Form.Select
+                  value={selectedPreviewNightId}
+                  onChange={(event) => {
+                    setSelectedPreviewNightId(event.target.value);
+                    setPreviewResult(null);
+                    setForcePreviewRegeneration(false);
+                    setPreviewFeedback('');
+                  }}
+                  disabled={raceNightsLoading || previewGenerating}
+                >
+                  <option value="">Choose an upcoming race night...</option>
+                  {raceNights.map((night) => (
+                    <option key={night.id} value={night.id}>
+                      {night.event_date} - {night.league.name} ({night.rounds.length} round{night.rounds.length === 1 ? '' : 's'}) - {night.preview.status}
+                    </option>
+                  ))}
+                </Form.Select>
+              </Form.Group>
+
+              {selectedPreviewNight && (
+                <>
+                  <div className={styles.previewRounds}>
+                    {selectedPreviewNight.rounds.map((round, index) => (
+                      <span key={round.id} className={styles.roundItem}>
+                        R{index + 1}: {round.track_name || `Track ${round.track_id}`}
+                      </span>
+                    ))}
+                  </div>
+                  <div className={styles.storyDraftHeader}>
+                    <strong>Preview draft</strong>
+                    <Badge bg={selectedPreviewNight.preview.status === 'sent' ? 'success' : selectedPreviewNight.preview.status === 'awaiting_approval' ? 'warning' : 'secondary'}>
+                      {selectedPreviewNight.preview.status.replaceAll('_', ' ')}
+                    </Badge>
+                  </div>
+                  <Form.Control
+                    as="textarea"
+                    rows={7}
+                    value={selectedPreviewNight.preview.body || ''}
+                    disabled={previewGenerating || selectedPreviewNight.preview.status === 'sending' || selectedPreviewNight.preview.status === 'sent'}
+                    placeholder="No draft yet. Use Generate preview now and Chorley will post it to the approval channel."
+                    onChange={(event) => updateDraftBody(selectedPreviewNight.id, 'preview', event.target.value)}
+                    className={styles.storyTextarea}
+                  />
+                  <Form.Control
+                    as="textarea"
+                    rows={3}
+                    value={previewFeedback}
+                    onChange={(event) => setPreviewFeedback(event.target.value)}
+                    placeholder="Optional feedback: e.g. Make the opening more direct, focus on the title fight, or be less harsh on the midfield."
+                    className={styles.feedbackTextarea}
+                  />
+                  {['sent', 'skipped'].includes(selectedPreviewNight.preview.status) && (
+                    <Form.Check
+                      type="checkbox"
+                      checked={forcePreviewRegeneration}
+                      onChange={(event) => setForcePreviewRegeneration(event.target.checked)}
+                      label={selectedPreviewNight.preview.status === 'sent'
+                        ? 'Create a replacement even though this preview was already sent'
+                        : 'Reopen this skipped preview and create a replacement'}
+                      className="mt-2"
+                    />
+                  )}
+                  <div className={styles.storyActions}>
+                    <Button
+                      variant="primary"
+                      disabled={previewGenerating || (['sent', 'skipped'].includes(selectedPreviewNight.preview.status) && !forcePreviewRegeneration)}
+                      onClick={generatePreviewNow}
+                    >
+                      {previewGenerating ? <><Spinner size="sm" className="me-2" />Generating...</> : previewFeedback.trim() ? 'Refine with feedback' : ['sent', 'skipped'].includes(selectedPreviewNight.preview.status) ? 'Generate replacement' : 'Generate preview now'}
+                    </Button>
+                    <Button
+                      variant="outline-primary"
+                      disabled={!selectedPreviewNight.preview.body || previewGenerating}
+                      onClick={() => saveEditorialDraft(selectedPreviewNight, 'preview').catch((error) => setPreviewResult({ success: false, message: error.message }))}
+                    >
+                      Save edits
+                    </Button>
+                    <Button
+                      variant="success"
+                      disabled={!selectedPreviewNight.preview.body || previewGenerating || ['sending', 'sent', 'skipped'].includes(selectedPreviewNight.preview.status)}
+                      onClick={() => decideEditorialDraft(selectedPreviewNight, 'preview', 'approve').catch((error) => setPreviewResult({ success: false, message: error.message }))}
+                    >
+                      Approve and send
+                    </Button>
+                  </div>
+                </>
+              )}
+              {previewResult && (
+                <Alert variant={previewResult.success ? 'success' : 'danger'} className={styles.resultAlert}>
+                  {previewResult.message}
+                </Alert>
+              )}
+            </Card.Body>
+          </Card>
+
           <Card className={styles.broadcastCard}>
             <Card.Header className={styles.broadcastCardHeader}>
               <span>📡 Race Summary Broadcast</span>
@@ -418,6 +876,7 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                       <tr>
                         <th></th>
                         <th>Date</th>
+                        <th>Game</th>
                         <th>Track</th>
                         <th>Class</th>
                         <th>League</th>
@@ -426,19 +885,20 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                     <tbody>
                       {recentRaces.map((race) => (
                         <tr 
-                          key={race.id}
-                          className={`${styles.raceRow} ${selectedRace?.id === race.id ? styles.selected : ''}`}
+                          key={raceKey(race)}
+                          className={`${styles.raceRow} ${selectedRace && raceKey(selectedRace) === raceKey(race) ? styles.selected : ''}`}
                           onClick={() => handleSelectRace(race)}
                         >
                           <td>
                             <Form.Check 
                               type="radio"
-                              checked={selectedRace?.id === race.id}
+                              checked={selectedRace !== null && raceKey(selectedRace) === raceKey(race)}
                               onChange={() => handleSelectRace(race)}
                               className={styles.radioCheck}
                             />
                           </td>
                           <td>{race.end_time_formatted}</td>
+                          <td><GameBadge game={race.game} /></td>
                           <td>{race.track_name}</td>
                           <td>{race.vehicle_class_name}</td>
                           <td>
