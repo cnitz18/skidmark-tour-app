@@ -47,6 +47,7 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
 
   const [raceNights, setRaceNights] = useState([]);
   const [raceNightsLoading, setRaceNightsLoading] = useState(false);
+  const [dirtyDraftBodies, setDirtyDraftBodies] = useState({});
   const [editorialError, setEditorialError] = useState(null);
   const [driverIdentities, setDriverIdentities] = useState([]);
   const [driversLoading, setDriversLoading] = useState(false);
@@ -227,13 +228,22 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
     try {
       const response = await fetch(`${API_BASE}/api/chorley/admin/race-nights/`, { headers: adminHeaders() });
       if (!response.ok) throw new Error(`Failed to load Chorley drafts: ${response.status}`);
-      setRaceNights((await response.json()).race_nights || []);
+      const fetchedNights = (await response.json()).race_nights || [];
+      setRaceNights(fetchedNights.map((night) => ({
+        ...night,
+        preview: dirtyDraftBodies[`${night.id}-preview`] == null
+          ? night.preview
+          : { ...night.preview, body: dirtyDraftBodies[`${night.id}-preview`] },
+        recap: dirtyDraftBodies[`${night.id}-recap`] == null
+          ? night.recap
+          : { ...night.recap, body: dirtyDraftBodies[`${night.id}-recap`] },
+      })));
     } catch (err) {
       setEditorialError(err.message);
     } finally {
       setRaceNightsLoading(false);
     }
-  }, [adminHeaders]);
+  }, [adminHeaders, dirtyDraftBodies]);
 
   const fetchDrivers = useCallback(async () => {
     setDriversLoading(true);
@@ -254,25 +264,49 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
     if (activeTab === 'drivers') fetchDrivers();
   }, [activeTab, fetchRaceNights, fetchDrivers]);
 
+  const draftKey = (nightId, kind) => `${nightId}-${kind}`;
+  const displayedDraftBody = (night, kind) => dirtyDraftBodies[draftKey(night.id, kind)] ?? night[kind].body ?? '';
+
   const updateDraftBody = (nightId, kind, body) => {
-    setRaceNights((nights) => nights.map((night) => night.id !== nightId
-      ? night
-      : { ...night, [kind]: { ...night[kind], body } }));
+    const key = draftKey(nightId, kind);
+    setDirtyDraftBodies((drafts) => ({ ...drafts, [key]: body }));
   };
 
   const saveEditorialDraft = async (night, kind) => {
+    const key = draftKey(night.id, kind);
+    const body = displayedDraftBody(night, kind);
     const response = await fetch(`${API_BASE}/api/chorley/race-nights/${night.id}/draft/`, {
       method: 'POST',
       headers: adminHeaders(true),
       body: JSON.stringify({
         kind,
-        body: night[kind].body,
+        body,
         predictions: night[kind].predictions || [],
         story_focus: night[kind].story_focus || '',
       }),
     });
-    if (!response.ok) throw new Error(`Failed to save ${kind}: ${response.status}`);
-    await fetchRaceNights();
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Failed to save ${kind}: ${response.status}`);
+
+    const savedNight = data.race_night;
+    const savedDraft = {
+      ...night[kind],
+      ...savedNight?.[kind],
+      body: savedNight?.[kind]?.body ?? body,
+      revision: data.revision ?? savedNight?.[kind]?.revision ?? night[kind].revision,
+    };
+    setRaceNights((nights) => nights.map((currentNight) => currentNight.id !== night.id
+      ? currentNight
+      : savedNight
+        ? { ...savedNight, [kind]: savedDraft }
+        : { ...currentNight, [kind]: savedDraft }));
+    setDirtyDraftBodies((drafts) => {
+      if (drafts[key] !== body) return drafts;
+      const nextDrafts = { ...drafts };
+      delete nextDrafts[key];
+      return nextDrafts;
+    });
+    return { draft: savedDraft, raceNight: savedNight };
   };
 
   const generateEditorialDraft = async (night, kind, feedback = '', force = false) => {
@@ -303,12 +337,19 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
   };
 
   const decideEditorialDraft = async (night, kind, action) => {
+    const saved = action === 'approve' ? await saveEditorialDraft(night, kind) : null;
+    const revision = saved?.draft?.revision ?? night[kind].revision;
+    if (action === 'approve' && revision == null) {
+      throw new Error(`Cannot approve ${kind}: the saved draft did not include a revision`);
+    }
+
     const response = await fetch(`${API_BASE}/api/chorley/race-nights/${night.id}/decision/`, {
       method: 'POST',
       headers: adminHeaders(true),
-      body: JSON.stringify({ kind, action }),
+      body: JSON.stringify({ kind, action, ...(action === 'approve' ? { revision } : {}) }),
     });
-    if (!response.ok) throw new Error(`Failed to ${action} ${kind}: ${response.status}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Failed to ${action} ${kind}: ${response.status}`);
     await fetchRaceNights();
   };
 
@@ -594,8 +635,9 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                         </div>
                         <Form.Control
                           as="textarea"
+                          aria-label={`${night.league.name} ${night.event_date} ${kind} draft`}
                           rows={5}
-                          value={night[kind].body || ''}
+                          value={displayedDraftBody(night, kind)}
                           placeholder={night[kind].status === 'pending' ? 'Chorley has not drafted this yet.' : ''}
                           disabled={night[kind].status === 'sending' || night[kind].status === 'sent'}
                           onChange={(event) => updateDraftBody(night.id, kind, event.target.value)}
@@ -605,7 +647,7 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                           <Button
                             size="sm"
                             variant="outline-primary"
-                            disabled={!night[kind].body || night[kind].status === 'sending' || night[kind].status === 'sent'}
+                            disabled={!displayedDraftBody(night, kind) || night[kind].status === 'sending' || night[kind].status === 'sent'}
                             onClick={() => saveEditorialDraft(night, kind).catch((error) => setEditorialError(error.message))}
                           >
                             Save edits
@@ -613,7 +655,7 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                           <Button
                             size="sm"
                             variant="success"
-                            disabled={!night[kind].body || night[kind].status === 'sending' || night[kind].status === 'sent' || night[kind].status === 'skipped'}
+                            disabled={!displayedDraftBody(night, kind) || night[kind].status === 'sending' || night[kind].status === 'sent' || night[kind].status === 'skipped'}
                             onClick={() => decideEditorialDraft(night, kind, 'approve').catch((error) => setEditorialError(error.message))}
                           >
                             Approve and send
@@ -709,6 +751,7 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                       </div>
                       <div className={styles.aliasForm}>
                         <Form.Select
+                          aria-label={`Alias source for ${driver.display_name || driver.canonical_name}`}
                           value={aliasDraft.source}
                           onChange={(event) => setAliasDrafts((current) => ({ ...current, [driver.id]: { ...aliasDraft, source: event.target.value } }))}
                         >
@@ -750,10 +793,11 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
               </Button>
             </Card.Header>
             <Card.Body>
+              {editorialError && <Alert variant="danger">{editorialError}</Alert>}
               <p className={styles.broadcastDescription}>
                 Generate one preview for the full race night, review it, then approve it for Discord.
               </p>
-              <Form.Group className="mb-3">
+              <Form.Group controlId="race-night-select" className="mb-3">
                 <Form.Label>Race night</Form.Label>
                 <Form.Select
                   value={selectedPreviewNightId}
@@ -791,8 +835,9 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                   </div>
                   <Form.Control
                     as="textarea"
+                    aria-label={`Race-night preview draft for ${selectedPreviewNight.league.name} ${selectedPreviewNight.event_date}`}
                     rows={7}
-                    value={selectedPreviewNight.preview.body || ''}
+                    value={displayedDraftBody(selectedPreviewNight, 'preview')}
                     disabled={previewGenerating || selectedPreviewNight.preview.status === 'sending' || selectedPreviewNight.preview.status === 'sent'}
                     placeholder="No draft yet. Use Generate preview now and Chorley will post it to the approval channel."
                     onChange={(event) => updateDraftBody(selectedPreviewNight.id, 'preview', event.target.value)}
@@ -827,14 +872,14 @@ const ChorleyConsole = ({ recentRaces = [], racesLoading = false, racesError = n
                     </Button>
                     <Button
                       variant="outline-primary"
-                      disabled={!selectedPreviewNight.preview.body || previewGenerating}
+                      disabled={!displayedDraftBody(selectedPreviewNight, 'preview') || previewGenerating}
                       onClick={() => saveEditorialDraft(selectedPreviewNight, 'preview').catch((error) => setPreviewResult({ success: false, message: error.message }))}
                     >
                       Save edits
                     </Button>
                     <Button
                       variant="success"
-                      disabled={!selectedPreviewNight.preview.body || previewGenerating || ['sending', 'sent', 'skipped'].includes(selectedPreviewNight.preview.status)}
+                      disabled={!displayedDraftBody(selectedPreviewNight, 'preview') || previewGenerating || ['sending', 'sent', 'skipped'].includes(selectedPreviewNight.preview.status)}
                       onClick={() => decideEditorialDraft(selectedPreviewNight, 'preview', 'approve').catch((error) => setPreviewResult({ success: false, message: error.message }))}
                     >
                       Approve and send
