@@ -23,7 +23,7 @@ const RaceBroadcast = () => {
     setError(null);
     try {
       const adminKey = sessionStorage.getItem("adminKey") || "";
-      const response = await fetch(`${API_BASE}/api/admin/recent-races/?limit=15`, {
+      const response = await fetch(`${API_BASE}/api/admin/recent-races/?limit=15&include_ac=true`, {
         headers: { 'X-Admin-Key': adminKey }
       });
       

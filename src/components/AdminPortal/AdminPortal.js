@@ -29,7 +29,7 @@ const AdminPortal = ({ enums, lists }) => {
     setRacesError(null);
     try {
       const adminKey = sessionStorage.getItem("adminKey") || "";
-      const response = await fetch(`${API_BASE}/api/admin/recent-races/?limit=25`, {
+      const response = await fetch(`${API_BASE}/api/admin/recent-races/?limit=25&include_ac=true`, {
         headers: { 'X-Admin-Key': adminKey }
       });
       
